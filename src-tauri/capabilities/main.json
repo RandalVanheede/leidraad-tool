@@ -1,0 +1,31 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "Beheervenster: alles",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "allow-library-path",
+    "allow-get-settings",
+    "allow-save-settings",
+    "allow-open-library",
+    "allow-pick-library-dir",
+    "allow-list-leidraden",
+    "allow-load-leidraad",
+    "allow-save-leidraad",
+    "allow-delete-leidraad",
+    "allow-list-runs",
+    "allow-save-run",
+    "allow-delete-run",
+    "allow-copy-text",
+    "allow-start-run",
+    "allow-end-run",
+    "allow-autopilot-start",
+    "allow-autopilot-step",
+    "allow-autopilot-actions",
+    "allow-autopilot-record",
+    "allow-autopilot-stop-record",
+    "allow-autopilot-stop",
+    "allow-autopilot-approve"
+  ]
+}

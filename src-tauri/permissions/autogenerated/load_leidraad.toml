@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-load-leidraad"
+description = "Enables the load_leidraad command without any pre-configured scope."
+commands.allow = ["load_leidraad"]
+
+[[permission]]
+identifier = "deny-load-leidraad"
+description = "Denies the load_leidraad command without any pre-configured scope."
+commands.deny = ["load_leidraad"]

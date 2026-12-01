@@ -1,0 +1,69 @@
+{
+  "$schema": "../schema/leidraad.schema.json",
+  "schema": "leidraad/v1",
+  "id": "voorbeeld-productdemo",
+  "title": "Voorbeeld: productdemo",
+  "description": "Voorbeeldleidraad die alle mogelijkheden toont. Dupliceer of bewerk hem gerust.",
+  "tags": ["voorbeeld"],
+  "contexts": [
+    { "id": "A", "label": "beheerder", "color": "#7aa2ff" },
+    { "id": "B", "label": "gebruiker", "color": "#c3a1f0" },
+    { "id": "C", "label": "bezoeker", "color": "#9aa3b5" }
+  ],
+  "sections": [
+    {
+      "id": "voorbereiding",
+      "title": "Voorbereiding",
+      "minutes": 0,
+      "goal": "",
+      "note": "Een sectie zonder minuten is een checklist: geen timer.",
+      "steps": [
+        { "do": "Testdata resetten", "ctx": "", "copy": "npm run seed", "detail": "" },
+        { "do": "Venster A inloggen als beheerder", "ctx": "A", "copy": "", "detail": "" },
+        { "do": "Venster C incognito openen, niet ingelogd", "ctx": "C", "copy": "", "detail": "" }
+      ],
+      "say": [],
+      "fallback": []
+    },
+    {
+      "id": "intro",
+      "title": "Intro",
+      "minutes": 5,
+      "goal": "Het publiek weet wat het te zien krijgt.",
+      "note": "",
+      "steps": [
+        { "do": "Dashboard tonen, kort scrollen", "ctx": "A", "copy": "", "detail": "" },
+        { "do": "De drie onderdelen van vandaag noemen", "ctx": "A", "copy": "", "detail": "" }
+      ],
+      "say": ["\"Dit is de echte app, geen slides.\""],
+      "fallback": []
+    },
+    {
+      "id": "scenario-1",
+      "title": "Scenario 1 · Item aanmaken",
+      "minutes": 10,
+      "goal": "Item aanmaken, publiceren en zien als bezoeker.",
+      "note": "",
+      "steps": [
+        { "do": "**Nieuw → Item**", "ctx": "A", "copy": "/admin/items/new", "detail": "" },
+        { "do": "Titel invullen", "ctx": "A", "copy": "Weekplanning team", "detail": "" },
+        { "do": "**Publiceren**", "ctx": "A", "copy": "", "detail": "" },
+        { "do": "Pagina openen als bezoeker", "ctx": "C", "copy": "", "detail": "bezoeker ziet het nieuwe item" }
+      ],
+      "say": ["Publiceren gebeurt pas na een expliciete klik.", "Elke wijziging is een nieuwe versie."],
+      "fallback": ["Traag? Toon het klaargezette item \"Voorbeeldplanning\"."]
+    },
+    {
+      "id": "vragen",
+      "title": "Vragen",
+      "minutes": 15,
+      "goal": "",
+      "note": "",
+      "steps": [
+        { "do": "Kan het offline?", "ctx": "", "copy": "", "detail": "Ja, met synchronisatie achteraf." }
+      ],
+      "say": [],
+      "fallback": []
+    }
+  ]
+}

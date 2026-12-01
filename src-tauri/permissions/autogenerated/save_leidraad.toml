@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-save-leidraad"
+description = "Enables the save_leidraad command without any pre-configured scope."
+commands.allow = ["save_leidraad"]
+
+[[permission]]
+identifier = "deny-save-leidraad"
+description = "Denies the save_leidraad command without any pre-configured scope."
+commands.deny = ["save_leidraad"]

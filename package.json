@@ -1,0 +1,22 @@
+{
+  "name": "leidraad-tool",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "bin": {
+    "leidraad": "bin/leidraad.mjs"
+  },
+  "scripts": {
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "icons": "tauri icon app-icon.svg",
+    "test": "node --test 'tests/*.test.mjs' && cargo test --manifest-path src-tauri/Cargo.toml",
+    "test:ui": "node tests/ui/smoke.mjs",
+    "test:autopilot": "node tests/autopilot.e2e.mjs",
+    "leidraad": "node bin/leidraad.mjs",
+    "build:skill": "node scripts/build-skill.mjs"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}

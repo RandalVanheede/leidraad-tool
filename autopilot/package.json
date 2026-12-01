@@ -1,0 +1,11 @@
+{
+  "name": "leidraad-autopilot",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "browser": "playwright-core install chromium"
+  },
+  "dependencies": {
+    "playwright-core": "^1.65.1"
+  }
+}

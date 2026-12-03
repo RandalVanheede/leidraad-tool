@@ -14,6 +14,7 @@ const PAGE = `<!doctype html><meta charset="utf-8"><title>t</title>
 <div class="dlg" hidden><iframe src="/frame"></iframe></div>
 <input type="file" id="file">
 <button onclick="out.textContent='Bewaard: '+t.value+'|'+document.querySelector('iframe').contentDocument.getElementById('n').value+'|'+(file.files[0]?.name??'')">Bewaar</button>
+<nav><style>#sub{display:none}nav:hover #sub{display:block}</style><span>Menu</span><ul id="sub"><li><a href="#" onclick="out.textContent='submenu';return false">Item</a></li></ul></nav>
 <p id="out"></p>`;
 const FRAME = '<!doctype html><meta charset="utf-8"><label>Naam <input id="n"></label>';
 
@@ -39,8 +40,8 @@ const checks = [];
 const check = async (name, fn) => { await fn(); checks.push(name); console.log(`✔ ${name}`); };
 
 try {
-  await check('start with a setup per context', async () => {
-    const r = await send({ op: 'start', browser: { baseUrl, pace: 0, typing: 0 }, assets, contexts: [{ id: 'A', setup: [{ goto: '/' }] }, { id: 'C', setup: [] }] });
+  await check('lazy start with a setup per context', async () => {
+    const r = await send({ op: 'start', lazy: true, browser: { baseUrl, pace: 0, typing: 0 }, assets, contexts: [{ id: 'A', setup: [{ goto: '/' }] }, { id: 'C', setup: [] }] });
     assert.equal(r.ok, true, r.error);
   });
   await check('labels, dialog iframe, upload and click run in order', async () => {
@@ -51,6 +52,14 @@ try {
       { upload: '#file', file: 'x.txt' },
       { click: 'internal:role=button[name="Bewaar"i]' },
       { waitFor: { text: 'Bewaard: Hallo|Sofie|x.txt' } },
+    ] });
+    assert.equal(r.ok, true, r.error);
+  });
+  await check('hover opens a CSS hover menu for the next click', async () => {
+    const r = await send({ op: 'step', ctx: 'A', actions: [
+      { hover: { text: 'Menu', exact: true } },
+      { click: { role: 'link', name: 'Item' } },
+      { waitFor: { text: 'submenu' } },
     ] });
     assert.equal(r.ok, true, r.error);
   });

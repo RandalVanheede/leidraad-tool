@@ -150,6 +150,11 @@ try {
     await open('/overlay.html?id=voorbeeld-productdemo&mode=rehearsal');
     await waitFor(`!!document.querySelector('.do')`, 'overlay');
     assert.ok(await evalJs(`document.querySelector('.timer .hint').textContent.includes('checklist')`));
+    await waitFor(`Object.values(JSON.parse(sessionStorage.getItem('mock-store')).runs['voorbeeld-productdemo'] || {}).some((r) => r.complete === false)`, 'checkpoint saved at start');
+    assert.equal(await evalJs(`document.querySelector('.progress').getAttribute('aria-valuenow')`), '0');
+    await evalJs(`__mock.fire('shortcut', 'bigger'); __mock.fire('shortcut', 'bigger')`);
+    assert.equal(await evalJs(`document.documentElement.style.getPropertyValue('--zoom')`), '1.2');
+    await evalJs(`__mock.fire('shortcut', 'smaller'); __mock.fire('shortcut', 'smaller')`);
     await evalJs(`document.querySelector('button.copy').click()`); await sleep(100);
     assert.equal((await store()).clipboard, 'npm run seed');
     await shot('5-overlay-checklist', 340, 380);
@@ -189,6 +194,28 @@ try {
     assert.ok((await store()).calls.some((c) => c[0] === 'end_run' && c[1]?.file === runFile));
   });
 
+  await step('overlay: while the browser is busy, Volgende needs a second press', async () => {
+    await evalJs(`(() => { const s = JSON.parse(sessionStorage.getItem('mock-store')); s.leidraden['auto-demo'] = { schema: 'leidraad/v1', id: 'auto-demo', title: 'Auto', browser: { baseUrl: 'https://demo.test' },
+      sections: [{ title: 'S', steps: [{ do: 'Een', actions: [{ goto: '/' }] }, { do: 'Twee' }, { do: 'Drie' }] }] }; sessionStorage.setItem('mock-store', JSON.stringify(s)); })()`);
+    await open('/overlay.html?id=auto-demo&mode=rehearsal');
+    await waitFor(`document.querySelector('.do')?.textContent === 'Een'`, 'auto overlay');
+    await evalJs(`__mock.fire('shortcut', 'next')`);
+    await waitFor(`document.querySelector('.bar .primary').textContent.startsWith('Nog eens')`, 'armed');
+    assert.equal(await evalJs(`document.querySelector('.do').textContent`), 'Een');
+    await clickText('.bar button', 'Nog eens');
+    await waitFor(`document.querySelector('.do').textContent === 'Twee'`, 'went on after second press');
+    // Step "Twee" has no actions, but the browser is still busy with "Een": the guard holds.
+    await evalJs(`__mock.fire('shortcut', 'next')`);
+    assert.equal(await evalJs(`document.querySelector('.do').textContent`), 'Twee');
+    // Compact: one line with timer and step; the stop question brings the full overlay back.
+    await evalJs(`document.querySelector('.head button[aria-label="Overlay verkleinen"]').click()`);
+    await waitFor(`document.querySelector('.mini-do')?.textContent.includes('Twee') && !document.querySelector('.bar')`, 'compact');
+    assert.ok((await store()).calls.some((c) => c[0] === 'overlay_size'));
+    await evalJs(`document.querySelector('.head button[aria-label="Run stoppen"]').click()`);
+    await waitFor(`!document.querySelector('.mini') && document.body.textContent.includes('Afbreken')`, 'full again for the stop question');
+    await evalJs(`(() => { const s = JSON.parse(sessionStorage.getItem('mock-store')); delete s.leidraden['auto-demo']; delete s.runs['auto-demo']; sessionStorage.setItem('mock-store', JSON.stringify(s)); })()`);
+  });
+
   await step('summary renders bars and saves mark notes', async () => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 800, deviceScaleFactor: 1, mobile: false });
     await open(`/index.html#run/voorbeeld-productdemo/${encodeURIComponent(runFile)}`);
@@ -208,6 +235,12 @@ try {
     await waitFor(`!!document.querySelector('dialog.dlg[open]')`, 'confirm');
     await clickText('dialog button', 'Verwijderen');
     await waitFor(`document.querySelectorAll('.row').length === 1`, 'one left');
+    // The example has a run: choose to delete it as well.
+    await clickText('.row .btn.danger', 'Verwijderen');
+    await waitFor(`!!document.querySelector('dialog.dlg[open]')`, 'confirm with runs');
+    await clickText('dialog button', 'Alles verwijderen');
+    await waitFor(`document.querySelectorAll('.row').length === 0`, 'none left');
+    assert.equal((await store()).runs['voorbeeld-productdemo'], undefined);
   });
 
   assert.deepEqual(consoleErrors, [], 'no console errors');

@@ -14,7 +14,7 @@ const OVERLAY: &str = "overlay";
 const EXAMPLE: &str = include_str!("../../examples/voorbeeld-demo.json");
 
 /// Global shortcuts while a run is active: Ctrl+Option + key.
-const SHORTCUTS: [(Code, &str); 8] = [
+const SHORTCUTS: [(Code, &str); 10] = [
     (Code::ArrowRight, "next"),
     (Code::ArrowLeft, "prev"),
     (Code::Enter, "end-section"),
@@ -23,6 +23,8 @@ const SHORTCUTS: [(Code, &str); 8] = [
     (Code::Space, "pause"),
     (Code::KeyM, "mark"),
     (Code::KeyH, "toggle-visible"),
+    (Code::Equal, "bigger"),
+    (Code::Minus, "smaller"),
 ];
 
 fn shortcut(code: Code) -> Shortcut {
@@ -223,6 +225,10 @@ fn save_leidraad(app: AppHandle, id: String, doc: Value, previous_id: Option<Str
         return Err("id in de inhoud verschilt van de bestandsnaam".into());
     }
     let renamed = previous_id.as_deref().filter(|p| *p != id);
+    // The overlay keeps saving its run under the old id: renaming now would split the runs.
+    if renamed.is_some() && app.get_webview_window(OVERLAY).is_some() {
+        return Err("Stop eerst de lopende run voor je de id wijzigt".into());
+    }
     // Validate the old path before writing anything.
     let old_path = renamed.map(|o| leidraad_path(&app, o)).transpose()?;
     if (renamed.is_some() || previous_id.is_none()) && path.exists() {
@@ -232,12 +238,44 @@ fn save_leidraad(app: AppHandle, id: String, doc: Value, previous_id: Option<Str
     if let Some(old) = old_path.filter(|p| p.exists()) {
         fs::remove_file(old).map_err(err)?;
     }
+    if let Some(old_id) = renamed {
+        move_runs(&library_dir(&app)?.join("runs"), old_id, &id).map_err(|e| format!("Bewaard, maar de runs zijn niet meeverhuisd: {e}"))?;
+    }
     Ok(())
 }
 
+/// Runs follow a renamed leidraad. Existing runs under the new id (from a deleted
+/// leidraad with that id) are kept; a file name that exists on both sides stays put.
+fn move_runs(runs: &Path, from: &str, to: &str) -> Result<(), String> {
+    let (src, dst) = (runs.join(from), runs.join(to));
+    if !src.is_dir() {
+        return Ok(());
+    }
+    if !dst.exists() {
+        return fs::rename(&src, &dst).map_err(err);
+    }
+    for entry in fs::read_dir(&src).map_err(err)?.flatten() {
+        let target = dst.join(entry.file_name());
+        if !target.exists() {
+            fs::rename(entry.path(), target).map_err(err)?;
+        }
+    }
+    let _ = fs::remove_dir(&src); // only when it is empty now
+    Ok(())
+}
+
+/// `with_runs`: also remove runs/<id>/. Otherwise the runs stay on disk.
 #[tauri::command]
-fn delete_leidraad(app: AppHandle, id: String) -> Result<(), String> {
-    fs::remove_file(leidraad_path(&app, &id)?).map_err(err)
+fn delete_leidraad(app: AppHandle, id: String, with_runs: bool) -> Result<(), String> {
+    if app.get_webview_window(OVERLAY).is_some() {
+        return Err("Stop eerst de lopende run voor je verwijdert".into());
+    }
+    fs::remove_file(leidraad_path(&app, &id)?).map_err(err)?;
+    let runs = library_dir(&app)?.join("runs").join(&id);
+    if with_runs && runs.is_dir() {
+        fs::remove_dir_all(runs).map_err(err)?;
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -276,19 +314,23 @@ fn copy_text(app: AppHandle, text: String) -> Result<(), String> {
 }
 
 /// Opens the overlay: always on top, on every space, hidden from screen capture.
+/// `resume`: the run file of an interrupted run to continue.
 #[tauri::command]
-fn start_run(app: AppHandle, id: String, mode: String) -> Result<(), String> {
-    if !valid_id(&id) || !(mode == "live" || mode == "rehearsal") {
+fn start_run(app: AppHandle, id: String, mode: String, resume: Option<String>) -> Result<(), String> {
+    if !valid_id(&id) || !(mode == "live" || mode == "rehearsal") || resume.as_deref().is_some_and(|f| !valid_run_file(f)) {
         return Err("Ongeldige run".into());
     }
+    let resume = resume.map(|f| format!("&resume={f}")).unwrap_or_default();
     if app.get_webview_window(OVERLAY).is_some() {
         return Err("Er loopt al een leidraad. Stop die eerst.".into());
     }
     let (w, h) = (360.0, 440.0);
-    let mut builder = WebviewWindowBuilder::new(&app, OVERLAY, WebviewUrl::App(format!("overlay.html?id={id}&mode={mode}").into()))
+    let mut builder = WebviewWindowBuilder::new(&app, OVERLAY, WebviewUrl::App(format!("overlay.html?id={id}&mode={mode}{resume}").into()))
         .title("Leidraad")
         .inner_size(w, h)
         .min_inner_size(280.0, 180.0)
+        // The overlay is rarely the active window: without this the first click (or drag) only activates it.
+        .accept_first_mouse(true)
         .always_on_top(true)
         .visible_on_all_workspaces(true)
         .content_protected(true)
@@ -309,11 +351,20 @@ fn start_run(app: AppHandle, id: String, mode: String) -> Result<(), String> {
     Ok(())
 }
 
+/// Overlay only (capability): compact strip or back to full size, in logical pixels.
+#[tauri::command]
+fn overlay_size(window: tauri::WebviewWindow, width: f64, height: f64) -> Result<(), String> {
+    let (w, h) = (width.clamp(280.0, 4000.0), height.clamp(40.0, 4000.0));
+    window.set_min_size(Some(tauri::LogicalSize::new(280.0, h.min(180.0)))).map_err(err)?;
+    window.set_size(tauri::LogicalSize::new(w, h)).map_err(err)
+}
+
 /// Closes the overlay, frees the shortcuts and tells the main window which run was saved.
 #[tauri::command]
-fn end_run(app: AppHandle, state: State<Autopilot>, leidraad_id: String, file: Option<String>) -> Result<(), String> {
+fn end_run(app: AppHandle, state: State<Autopilot>, secrets: State<Secrets>, leidraad_id: String, file: Option<String>) -> Result<(), String> {
     let _ = app.global_shortcut().unregister_all();
     stop_autopilot(&state, false);
+    *secrets.0.lock().unwrap() = Default::default();
     if let Some(w) = app.get_webview_window(OVERLAY) {
         w.destroy().map_err(err)?;
     }
@@ -328,6 +379,33 @@ fn end_run(app: AppHandle, state: State<Autopilot>, leidraad_id: String, file: O
 /// The Playwright runner (autopilot/runner.mjs) for the current run, if any.
 #[derive(Default)]
 struct Autopilot(Mutex<Option<(Child, ChildStdin)>>);
+
+/// Passwords for `secret` fill actions, entered in the main window right before a run.
+/// Kept in memory only, for one leidraad id, keyed by position: `setup/<ctx>/<i>` or `<section>/<step>/<i>`.
+#[derive(Default)]
+struct Secrets(Mutex<(String, std::collections::HashMap<String, String>)>);
+
+/// Fills in the text of `secret` actions whose text is empty (only for the leidraad they were given for).
+fn with_secrets(actions: &Value, id: &str, prefix: &str, secrets: &Secrets) -> Value {
+    let guard = secrets.0.lock().unwrap();
+    let mut out = actions.clone();
+    if guard.0 != id {
+        return out;
+    }
+    for (i, a) in out.as_array_mut().into_iter().flatten().enumerate() {
+        let blank = a["secret"] == true && a["text"].as_str().map_or(true, str::is_empty);
+        if let (true, Some(v)) = (blank, guard.1.get(&format!("{prefix}/{i}"))) {
+            a["text"] = Value::String(v.clone());
+        }
+    }
+    out
+}
+
+/// Main window only: replaces the passwords for the next run.
+#[tauri::command]
+fn autopilot_secrets(state: State<Secrets>, id: String, secrets: std::collections::HashMap<String, String>) {
+    *state.0.lock().unwrap() = (id, secrets);
+}
 
 /// Origins the user allowed in the main window. A shared leidraad picks its own
 /// baseUrl, so the browser only starts for a host you approved.
@@ -406,11 +484,12 @@ fn send_autopilot(state: &Autopilot, msg: &Value) -> Result<(), String> {
 }
 
 /// Starts Chrome via the runner and logs in every context (its `setup` actions).
+/// `lazy` (editor tests): a context opens and logs in only when a step first uses it.
 /// Replies arrive as `autopilot` events on the overlay; id 0 = start.
 // async: runs off the main thread, so a slow login shell in find_node can't freeze the UI.
 #[tauri::command]
-async fn autopilot_start(app: AppHandle, state: State<'_, Autopilot>, approved: State<'_, Approved>, id: String) -> Result<(), String> {
-    let doc = load_leidraad(app.clone(), id)?;
+async fn autopilot_start(app: AppHandle, state: State<'_, Autopilot>, approved: State<'_, Approved>, secrets: State<'_, Secrets>, id: String, lazy: Option<bool>) -> Result<(), String> {
+    let doc = load_leidraad(app.clone(), id.clone())?;
     let mut browser = doc.get("browser").cloned().ok_or("Deze leidraad heeft geen browser-blok")?;
     if let Some(b) = browser.as_object_mut() {
         let settings = app.state::<Settings>().0.lock().unwrap().clone();
@@ -425,11 +504,10 @@ async fn autopilot_start(app: AppHandle, state: State<'_, Autopilot>, approved: 
         return Err(format!("{origin} is niet goedgekeurd in het beheervenster"));
     }
     stop_autopilot(&state, false);
-    let script = app.path().resolve("autopilot/runner.mjs", BaseDirectory::Resource).map_err(err)?;
     let assets = library_dir(&app)?.join("assets");
     fs::create_dir_all(&assets).map_err(err)?;
     let mut child = Command::new(find_node()?)
-        .arg(&script)
+        .arg(runner_script(&app)?)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -453,20 +531,23 @@ async fn autopilot_start(app: AppHandle, state: State<'_, Autopilot>, approved: 
     let stdin = child.stdin.take().ok_or("geen stdin")?;
     *state.0.lock().unwrap() = Some((child, stdin));
     let contexts: Vec<Value> = doc["contexts"].as_array().cloned().unwrap_or_default().into_iter()
-        .map(|c| serde_json::json!({ "id": c["id"], "setup": c.get("setup").cloned().unwrap_or(Value::Array(vec![])) }))
+        .map(|c| {
+            let setup = with_secrets(c.get("setup").unwrap_or(&Value::Array(vec![])), &id, &format!("setup/{}", c["id"].as_str().unwrap_or("")), &secrets);
+            serde_json::json!({ "id": c["id"], "setup": setup })
+        })
         .collect();
     send_autopilot(&state, &serde_json::json!({
-        "id": 0, "op": "start", "browser": browser, "contexts": contexts, "assets": assets,
+        "id": 0, "op": "start", "browser": browser, "contexts": contexts, "assets": assets, "lazy": lazy.unwrap_or(false),
     }))
 }
 
 /// Runs the actions of one step. The overlay only passes indices: the actions
 /// themselves are read from the leidraad file, so a page can't inject its own.
 #[tauri::command]
-fn autopilot_step(app: AppHandle, state: State<Autopilot>, id: String, section: usize, step: usize, req: u64) -> Result<(), String> {
-    let doc = load_leidraad(app, id)?;
+fn autopilot_step(app: AppHandle, state: State<Autopilot>, secrets: State<Secrets>, id: String, section: usize, step: usize, req: u64) -> Result<(), String> {
+    let doc = load_leidraad(app, id.clone())?;
     let s = &doc["sections"][section]["steps"][step];
-    let actions = s.get("actions").cloned().ok_or("Deze stap heeft geen acties")?;
+    let actions = with_secrets(s.get("actions").ok_or("Deze stap heeft geen acties")?, &id, &format!("{section}/{step}"), &secrets);
     send_autopilot(&state, &serde_json::json!({ "id": req, "op": "step", "ctx": s["ctx"], "actions": actions }))
 }
 
@@ -488,8 +569,62 @@ fn autopilot_stop_record(state: State<Autopilot>, req: u64) -> Result<(), String
 }
 
 #[tauri::command]
-fn autopilot_stop(state: State<Autopilot>) {
+fn autopilot_stop(state: State<Autopilot>, secrets: State<Secrets>) {
     stop_autopilot(&state, false);
+    *secrets.0.lock().unwrap() = Default::default();
+}
+
+fn runner_script(app: &AppHandle) -> Result<PathBuf, String> {
+    app.path().resolve("autopilot/runner.mjs", BaseDirectory::Resource).map_err(err)
+}
+
+/// `file` of every upload action (context setup and steps).
+fn upload_files(doc: &Value) -> Vec<String> {
+    let setups = doc["contexts"].as_array().into_iter().flatten().map(|c| &c["setup"]);
+    let steps = doc["sections"].as_array().into_iter().flatten()
+        .flat_map(|s| s["steps"].as_array().into_iter().flatten()).map(|s| &s["actions"]);
+    setups.chain(steps)
+        .flat_map(|list| list.as_array().into_iter().flatten())
+        .filter(|a| a.get("upload").is_some())
+        .filter_map(|a| a["file"].as_str().map(String::from))
+        .collect()
+}
+
+/// Checks before going live: upload files present, and (for a leidraad with a
+/// browser block) that node, Playwright and Chromium start and reach the demo URL.
+/// The URL is only contacted when the user approved its origin.
+// async: launching Chromium takes seconds and must not block the main thread.
+#[tauri::command]
+async fn preflight(app: AppHandle, approved: State<'_, Approved>, id: String) -> Result<Value, String> {
+    let doc = load_leidraad(app.clone(), id)?;
+    let assets = library_dir(&app)?.join("assets");
+    let uploads = upload_files(&doc);
+    let missing: Vec<&String> = uploads.iter()
+        .filter(|f| f.split('/').any(|p| p == "..") || Path::new(f).is_absolute() || !assets.join(f).is_file())
+        .collect();
+    let Some(url) = doc["browser"]["baseUrl"].as_str() else {
+        return Ok(serde_json::json!({ "uploads": uploads.len(), "missingAssets": missing, "browser": null }));
+    };
+    let url_ok = origin_of(url).is_ok_and(|o| approved.0.lock().unwrap().contains(&o));
+    let mut cmd = Command::new(find_node()?);
+    cmd.arg(runner_script(&app)?).arg("--check");
+    if url_ok {
+        cmd.arg(url);
+    }
+    let browser = match cmd.stdin(Stdio::null()).output() {
+        Err(e) => serde_json::json!({ "ok": false, "error": format!("node niet gestart: {e}") }),
+        Ok(out) => {
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            match stdout.lines().rev().find_map(|l| serde_json::from_str::<Value>(l).ok()) {
+                Some(v) => v,
+                None if String::from_utf8_lossy(&out.stderr).contains("playwright-core") => {
+                    serde_json::json!({ "ok": false, "error": "playwright-core ontbreekt. Eenmalig: cd autopilot && npm install" })
+                }
+                None => serde_json::json!({ "ok": false, "error": String::from_utf8_lossy(&out.stderr).lines().next().unwrap_or("onbekende fout").to_string() }),
+            }
+        }
+    };
+    Ok(serde_json::json!({ "uploads": uploads.len(), "missingAssets": missing, "browser": browser, "urlChecked": url_ok }))
 }
 
 fn seed_example(app: &AppHandle) -> Result<(), String> {
@@ -510,6 +645,7 @@ pub fn run() {
         .manage(Autopilot::default())
         .manage(Settings::default())
         .manage(Approved::default())
+        .manage(Secrets::default())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(
@@ -564,13 +700,16 @@ pub fn run() {
             copy_text,
             start_run,
             end_run,
+            overlay_size,
             autopilot_start,
             autopilot_step,
             autopilot_actions,
             autopilot_record,
             autopilot_stop_record,
             autopilot_stop,
-            autopilot_approve
+            autopilot_approve,
+            autopilot_secrets,
+            preflight
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
@@ -622,6 +761,50 @@ mod tests {
         assert!(settings_error(&json!({ "typing": -1 })).is_some());
         assert!(settings_error(&json!({ "libraryDir": "relative/dir" })).is_some());
         assert!(settings_error(&json!([])).is_some());
+    }
+
+    #[test]
+    fn runs_follow_a_rename() {
+        let base = std::env::temp_dir().join(format!("leidraad-runs-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(base.join("oud")).unwrap();
+        fs::write(base.join("oud/a.json"), "{}").unwrap();
+        move_runs(&base, "oud", "nieuw").unwrap();
+        assert!(base.join("nieuw/a.json").exists() && !base.join("oud").exists());
+        // Merge into an existing folder; a clashing name is left where it was.
+        fs::create_dir_all(base.join("x")).unwrap();
+        fs::write(base.join("x/a.json"), "1").unwrap();
+        fs::write(base.join("x/b.json"), "{}").unwrap();
+        move_runs(&base, "x", "nieuw").unwrap();
+        assert!(base.join("nieuw/b.json").exists());
+        assert_eq!(fs::read_to_string(base.join("nieuw/a.json")).unwrap(), "{}");
+        assert!(base.join("x/a.json").exists());
+        move_runs(&base, "bestaat-niet", "nieuw").unwrap();
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn secrets_fill_only_blank_secret_actions() {
+        use serde_json::json;
+        let s = Secrets::default();
+        *s.0.lock().unwrap() = ("demo".into(), [("setup/A/1".to_string(), "geheim".to_string())].into());
+        let actions = json!([{ "fill": "x", "text": "" }, { "fill": "pw", "text": "", "secret": true }, { "fill": "pw2", "text": "eigen", "secret": true }]);
+        let out = with_secrets(&actions, "demo", "setup/A", &s);
+        assert_eq!(out[0]["text"], "");
+        assert_eq!(out[1]["text"], "geheim");
+        assert_eq!(out[2]["text"], "eigen");
+        assert_eq!(with_secrets(&actions, "demo", "setup/B", &s)[1]["text"], "");
+        // Another leidraad never gets them.
+        assert_eq!(with_secrets(&actions, "andere", "setup/A", &s)[1]["text"], "");
+    }
+
+    #[test]
+    fn upload_files_are_collected() {
+        let doc = serde_json::json!({
+            "contexts": [{ "id": "A", "setup": [{ "upload": "input", "file": "a.png" }] }],
+            "sections": [{ "steps": [{ "do": "x", "actions": [{ "click": "b" }, { "upload": "input", "file": "map/b.pdf" }] }, { "do": "y" }] }],
+        });
+        assert_eq!(upload_files(&doc), vec!["a.png", "map/b.pdf"]);
     }
 
     #[test]

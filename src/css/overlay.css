@@ -33,7 +33,16 @@ code, .mono, .chip { font-family: ui-monospace, 'SF Mono', Menlo, monospace; }
 .icon-btn { background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 2px 7px; color: var(--muted); }
 .icon-btn:hover { color: var(--fg); }
 
-.body { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 8px; }
+/* Compact: the window shrinks to fit (setCompact measures this height). */
+#overlay.compact { height: auto; }
+.mini { display: flex; align-items: baseline; gap: 8px; padding: 6px 10px 7px; cursor: grab; }
+.mini .timer .time { font-size: 15px; }
+.mini .timer .hint { display: none; }
+.mini-do { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+.progress { height: 2px; background: var(--line); flex: none; }
+.progress > div { height: 100%; background: var(--accent); transition: width 0.25s linear; }
+/* ⌃⌥= / ⌃⌥−: only the content scales; head and buttons keep their size. */
+.body { zoom: var(--zoom, 1); flex: 1; min-height: 0; overflow-y: auto; padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 8px; }
 .timer { display: flex; align-items: baseline; gap: 8px; }
 .timer .time { font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 32px; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .timer .hint { font-size: 11.5px; color: var(--muted); }
@@ -83,6 +92,7 @@ code, .mono, .chip { font-family: ui-monospace, 'SF Mono', Menlo, monospace; }
 .bar button.primary { flex: 1; border: 0; background: var(--accent-strong); color: #fff; font-weight: 600; padding: 6px 10px; }
 .bar button.on { background: #2a3550; }
 .bar button:disabled { opacity: 0.4; cursor: default; }
+.bar button.primary.wait { opacity: 0.6; }
 .marked { color: var(--ok); font-size: 11px; }
 .auto { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted); }
 .auto span { flex: 1; min-width: 0; }

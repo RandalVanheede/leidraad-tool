@@ -57,13 +57,15 @@ export function flash(el, cls = 'ok', ms = 900) {
 }
 
 // In-page confirm/notice dialog (native alert/confirm are not available in the webview).
-export function ask(message, { ok = 'OK', cancel = 'Annuleren', danger = false, details = [] } = {}) {
+// `alt`: an optional third (danger) button; it resolves with 'alt'.
+export function ask(message, { ok = 'OK', cancel = 'Annuleren', danger = false, details = [], alt = null } = {}) {
   return new Promise((resolve) => {
     const dlg = h('dialog', { class: 'dlg' },
       h('p', {}, message),
       details.length ? h('ul', { class: 'dlg-list' }, details.map((d) => h('li', {}, d))) : null,
       h('div', { class: 'dlg-actions' },
         cancel ? h('button', { type: 'button', class: 'btn', onClick: () => close(false) }, cancel) : null,
+        alt ? h('button', { type: 'button', class: 'btn danger', onClick: () => close('alt') }, alt) : null,
         h('button', { type: 'button', class: danger ? 'btn danger' : 'btn primary', onClick: () => close(true) }, ok),
       ),
     );

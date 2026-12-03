@@ -40,8 +40,11 @@ Bij de eerste start komt er een voorbeeldleidraad in `~/Leidraden/`.
 | ⌃⌥ Space | Pauze / verder |
 | ⌃⌥ M | Moment markeren |
 | ⌃⌥ H | Overlay verbergen of tonen |
+| ⌃⌥ = / ⌃⌥ − | Tekst in de overlay groter / kleiner (blijft onthouden) |
 
 ## Onzichtbaar bij schermdelen
+
+Verplaats de overlay door de kopregel te slepen; **–** verkleint hem tot één regel (timer en stap), **▢** maakt hem weer groot. Sneltoetsen blijven werken.
 
 De overlay zet `content_protected` (macOS: `NSWindowSharingNone`). Teams, Zoom en Meet tonen hem dan niet, ook niet bij het delen van je hele scherm. Recente macOS-versies met ScreenCaptureKit respecteren dat niet altijd: **test het één keer** met je eigen vergadertool voor een echte demo.
 
@@ -52,6 +55,10 @@ De overlay zet `content_protected` (macOS: `NSWindowSharingNone`). Teams, Zoom e
   <id>.json                 één leidraad (schema: schema/leidraad.schema.json)
   runs/<id>/<tijdstip>.json elke run
 ```
+
+Een run wordt tijdens het lopen bewaard (na elke stap en elke 30 s): sluit de app of valt je batterij leeg, dan staat de run tot dan in de historiek als "onderbroken", en ga je met **Verder** (in de lijst of bij de runs) verder waar je was; de tijd ertussen telt niet mee. Via ✕ in de overlay kies je zelf: **Onderbreken** (later verder) of **Afbreken** (kan niet meer verder; de rest telt als niet gedaan). Bij hervatten start de browser opnieuw: zet hem waar de stap begint, of druk ↻. Hernoem je een leidraad (andere id), dan verhuizen zijn runs mee. Bij verwijderen kies je: runs bewaren of alles verwijderen.
+
+**Controleren voor live** (menu ⋯, en automatisch bij *Start live*): leidraad geldig, uploadbestanden aanwezig in `assets/`, en bij autopilot: Node, Playwright en Chromium starten en de demo-URL is bereikbaar.
 
 Gewone JSON-bestanden: in git te zetten, te delen, met de hand te bewerken. Zet `"$schema": "<pad>/schema/leidraad.schema.json"` bovenaan voor autocomplete en validatie in je editor.
 
@@ -89,18 +96,18 @@ Gewone JSON-bestanden: in git te zetten, te delen, met de hand te bewerken. Zet 
 
 ## Autopilot: de browser doet de klikken
 
-Jij praat en drukt op **Volgende**; Chromium voert de acties van die stap uit (een cursor glijdt naar het element, licht het op en klikt; typt letter per letter). `pace` (standaard 800 ms) is de pauze tussen acties; `0` = zo snel mogelijk, zonder cursor. **Vorige** voert niets uit, en een klik op "Opslaan" draai je niet terug: reset je demo-omgeving tussen repetities (bv. `ddev snapshot restore`).
+Jij praat en drukt op **Volgende**; Chromium voert de acties van die stap uit (een cursor glijdt naar het element, licht het op en klikt; typt letter per letter). `pace` (standaard 800 ms) is de pauze tussen acties; `0` = zo snel mogelijk, zonder cursor. Is de browser nog bezig, dan vraagt **Volgende** (en ⌃⌥→) een tweede druk binnen 3 s: zo sla je geen stap over, maar zit je ook niet vast als een pagina hangt. **Vorige** voert niets uit, en een klik op "Opslaan" draai je niet terug: reset je demo-omgeving tussen repetities (bv. `ddev snapshot restore`).
 
 **Eenmalig**: `cd autopilot && npm install && npm run browser` (installeert Playwright-Chromium, ~100 MB in `~/Library/Caches/ms-playwright`). Gewone Chrome kan niet: Chrome 158+ sluit een geautomatiseerde sessie na ~30 s.
 
-**Opnemen in de app**: vul in de editor onder *Algemeen* de **Demo-URL** in en bewaar. Daarna heeft elke stap (en elke context, voor het inloggen) een balk met **● Opnemen**, **▶ Test** en **Wissen**. Tijdens een opname komt elke klik of ingevulde tekst live in de stap; **Volgende stap →** zet de rest van de opname in de volgende stap. Een wachtwoord dat je tijdens een opname typt, komt leesbaar in de JSON.
+**Opnemen in de app**: vul in de editor onder *Algemeen* de **Demo-URL** in en bewaar. Daarna heeft elke stap (en elke context, voor het inloggen) een balk met **● Opnemen**, **▶ Test** en **Wissen**. Tijdens een opname komt elke klik of ingevulde tekst live in de stap; **Volgende stap →** zet de rest van de opname in de volgende stap. Een wachtwoord dat je tijdens een opname typt, komt niet in de JSON: de actie krijgt `"text": "", "secret": true`. Vlak voor een run (en voor je in de editor de browser start) vraagt de app die wachtwoorden; ze blijven alleen in het geheugen tot de run stopt. Vul je zelf een `text` in bij `secret: true`, dan wordt die gebruikt en niets gevraagd.
 
 ```json
 "browser": { "baseUrl": "https://demo.ddev.site", "pace": 800, "typing": 35 },
 "contexts": [{ "id": "A", "setup": [
   { "goto": "/user/login" },
   { "fill": { "label": "Gebruikersnaam" }, "text": "admin" },
-  { "fill": { "label": "Wachtwoord" }, "text": "demo", "delay": 0 },
+  { "fill": { "label": "Wachtwoord" }, "text": "", "secret": true, "delay": 0 },
   { "click": { "role": "button", "name": "Inloggen" } }
 ] }],
 "steps": [{ "do": "Titel invullen", "ctx": "A", "actions": [
@@ -112,9 +119,9 @@ Jij praat en drukt op **Volgende**; Chromium voert de acties van die stap uit (e
 ] }]
 ```
 
-- **Acties**: `goto`, `click`, `fill` (+`text`), `check`, `select` (+`value`), `upload` (+`file`), `press`, `scroll`, `open` (klapt een `<details>`-blok open), `waitFor` (+`state`), `waitUrl`, `pause` (ms).
+- **Acties**: `goto`, `click`, `hover` (muis erboven, voor menu's die op hover openen; niet op te nemen, zet ze zelf vóór de klik), `fill` (+`text`), `check`, `select` (+`value`), `upload` (+`file`), `press`, `scroll`, `open` (klapt een `<details>`-blok open), `waitFor` (+`state`), `waitUrl`, `pause` (ms).
 - **Doel**: een Playwright-selector als tekst (zo komt een opname binnen), of `{ "label" }`, `{ "role", "name" }`, `{ "text" }`, `{ "css" }`, met `exact` en `nth`. `within` = gebied (bv. een dialoog), `frame` = iframe daarin.
-- Elke context (A, B, C …) krijgt een eigen venster met eigen cookies; `setup` loopt bij het starten.
+- Elke context (A, B, C …) krijgt een eigen venster met eigen cookies; `setup` loopt bij het starten, snel en zonder cursor (`pause`-acties gelden wel).
 - `"auto": false` op een stap: de acties lopen niet vanzelf (↻ in de overlay kan wel).
 - **Begrensd**: `goto` blijft op de host van `baseUrl` (en subdomeinen/poorten), uploads komen enkel uit `~/Leidraden/assets/`. De overlay geeft alleen sectie- en stapnummer door; de acties leest de app zelf uit het bestand.
 

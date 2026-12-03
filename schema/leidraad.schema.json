@@ -223,7 +223,7 @@
     },
     "action": {
       "type": "object",
-      "description": "Precies één van goto, click, fill, check, select, upload, press, scroll, waitFor, waitUrl, pause.",
+      "description": "Precies één van goto, click, hover, fill, check, select, upload, press, scroll, open, waitFor, waitUrl, pause.",
       "properties": {
         "goto": {
           "type": "string",
@@ -231,6 +231,10 @@
         },
         "click": {
           "$ref": "#/$defs/target"
+        },
+        "hover": {
+          "$ref": "#/$defs/target",
+          "description": "Muis boven het element houden, bv. om een hover-menu te openen."
         },
         "fill": {
           "$ref": "#/$defs/target"
@@ -285,7 +289,7 @@
         },
         "secret": {
           "type": "boolean",
-          "description": "Wachtwoordveld uit een opname: vul text zelf in."
+          "description": "Wachtwoordveld: met lege text vraagt de app het wachtwoord vlak voor de run (niet bewaard)."
         },
         "delay": {
           "type": "integer",

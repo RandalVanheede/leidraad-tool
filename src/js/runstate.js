@@ -24,8 +24,9 @@ export function elapsedSec(st, now) {
   return Math.max(0, (end - st.sectionStartedAt - st.pausedMs) / 1000);
 }
 
+// gapMs: time the run was interrupted (or the app was down), not counted.
 export function totalElapsedSec(st, now) {
-  return Math.max(0, (now - st.runStartedAt) / 1000);
+  return Math.max(0, (now - st.runStartedAt - (st.gapMs ?? 0)) / 1000);
 }
 
 export function pause(st, now) {
@@ -85,6 +86,32 @@ export function startNextSection(st, doc, now) {
     pausedAt: null,
     pausedMs: 0,
   };
+}
+
+/**
+ * Continues an interrupted run from its saved state. `savedAt` is when it was last
+ * saved: the time until `now` counts for neither the section nor the run.
+ */
+export function restoreRun(saved, doc, savedAt, now) {
+  const ints = ['sectionIndex', 'stepIndex', 'maxStep', 'runStartedAt', 'sectionStartedAt', 'pausedMs'];
+  if (!saved || !ints.every((k) => Number.isInteger(saved[k]) && saved[k] >= 0) || !Array.isArray(saved.results)
+    || !Array.isArray(saved.marks) || !['step', 'end'].includes(saved.mode) || !Number.isFinite(savedAt)) {
+    throw new Error('Deze run kan niet hervat worden');
+  }
+  // The leidraad may have changed since: stay inside it.
+  const sectionIndex = Math.min(saved.sectionIndex, doc.sections.length - 1);
+  const steps = doc.sections[sectionIndex].steps.length;
+  let st = {
+    ...saved,
+    runMode: saved.runMode === 'live' ? 'live' : 'rehearsal',
+    sectionIndex,
+    stepIndex: Math.min(saved.stepIndex, Math.max(0, steps - 1)),
+    gapMs: (saved.gapMs ?? 0) + Math.max(0, now - savedAt),
+  };
+  if (st.mode === 'end' && sectionIndex >= doc.sections.length - 1) st.mode = 'finished';
+  // A running section clock stopped at the last save; a paused one stays paused.
+  if (st.mode === 'step' && st.pausedAt === null) st = resume({ ...st, pausedAt: Math.min(savedAt, now) }, now);
+  return st;
 }
 
 export function addMark(st, doc, now, text = '') {

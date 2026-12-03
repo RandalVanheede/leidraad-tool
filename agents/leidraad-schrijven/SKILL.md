@@ -50,12 +50,12 @@ Full format: `leidraad.schema.json` in this folder. Put `"$schema"` pointing at 
 ] }]
 ```
 
-Verbs: `goto`, `click`, `fill` (+`text`), `check`, `select` (+`value`), `upload` (+`file`, relative to `<library>/assets`), `press`, `scroll`, `open` (`<details>`), `waitFor` (+`state`), `waitUrl`, `pause` (ms).
+Verbs: `goto`, `click`, `hover` (opens hover menus, e.g. Drupal's admin toolbar; put it before the click on the submenu item), `fill` (+`text`), `check`, `select` (+`value`), `upload` (+`file`, relative to `<library>/assets`), `press`, `scroll`, `open` (`<details>`), `waitFor` (+`state`), `waitUrl`, `pause` (ms).
 
 Targets, most robust first: `{ "role": "button", "name": "Opslaan" }`, `{ "label": "Titel" }`, `{ "text": "..." }`, `{ "css": "..." }`; add `"exact": true` or `"nth"` when ambiguous, `within` for a dialog, `frame` for an iframe inside it.
 
 - Read the site's HTML/templates (or the codebase you are in) to find real labels and button names before writing selectors; do not guess.
 - `goto` must stay on the `baseUrl` host. Uploads only from the assets folder.
 - After an action that loads a page, add `waitFor` or `waitUrl` for what the next step needs.
-- Never write real passwords into the file: use `"text": "", "secret": true` and tell the user to fill them in (`try` will fail on that login until they do).
+- Never write real passwords into the file: use `"text": "", "secret": true`. The app asks for them right before a run and keeps them in memory only. The CLI `try` does not ask, so that login fails there; say so.
 - Steps that change data (Opslaan, Verwijderen) cannot be undone by the app: mention a reset in the preparation section (e.g. `ddev snapshot restore`).

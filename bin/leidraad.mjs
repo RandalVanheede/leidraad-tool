@@ -45,10 +45,10 @@ function report(doc, file) {
     if (/\.json$/i.test(file) && stem !== doc.id) warnings.push(`id "${doc.id}" ≠ bestandsnaam "${stem}": de app toont hem als kapot`);
     const n = normalize(doc);
     n.sections.forEach((s, i) => s.steps.forEach((st, j) => {
-      for (const a of st.actions ?? []) if (a.secret && !a.text) warnings.push(`sections[${i}].steps[${j}]: wachtwoord nog in te vullen (secret)`);
+      for (const a of st.actions ?? []) if (a.secret && !a.text) warnings.push(`sections[${i}].steps[${j}]: wachtwoord (secret): de app vraagt het bij de start, try typt niets`);
       if (st.actions?.length && !n.browser) warnings.push(`sections[${i}].steps[${j}]: acties zonder browser.baseUrl`);
     }));
-    for (const c of n.contexts) for (const a of c.setup ?? []) if (a.secret && !a.text) warnings.push(`contexts ${c.id}: wachtwoord nog in te vullen (secret)`);
+    for (const c of n.contexts) for (const a of c.setup ?? []) if (a.secret && !a.text) warnings.push(`contexts ${c.id}: wachtwoord (secret): de app vraagt het bij de start, try typt niets`);
   }
   return { errors, warnings };
 }

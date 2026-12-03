@@ -5,7 +5,7 @@ import {
   validate, normalize, slugify, newLeidraad, inlineTokens, formatSeconds, formatDelta, summarizeRun, totals, sanitizeCopy,
 } from '../src/js/schema.js';
 import { markdownToLeidraad } from '../src/js/markdown.js';
-import { createRunState, elapsedSec, pause, resume, endSection, startNextSection, nextStep, prevStep, addMark, toRunRecord } from '../src/js/runstate.js';
+import { createRunState, elapsedSec, pause, resume, endSection, startNextSection, nextStep, prevStep, addMark, toRunRecord, restoreRun, totalElapsedSec } from '../src/js/runstate.js';
 
 const example = JSON.parse(readFileSync(new URL('../examples/voorbeeld-demo.json', import.meta.url), 'utf8'));
 
@@ -110,6 +110,26 @@ test('run state: timing with pause, section end, marks, record', () => {
   assert.ok(sum.plannedSec > 0);
 });
 
+test('run state: an interrupted run resumes without counting the gap', () => {
+  const doc = normalize(example);
+  let t = 1_000_000;
+  let st = nextStep(createRunState(doc, 'live', t), doc);
+  t += 20_000;
+  const saved = JSON.parse(JSON.stringify(st)); // as in the run file
+  const savedAt = t;
+  t += 3_600_000; // app down for an hour
+  st = restoreRun(saved, doc, savedAt, t);
+  assert.equal(st.stepIndex, 1);
+  assert.equal(st.runMode, 'live');
+  assert.equal(Math.round(elapsedSec(st, t)), 20);
+  assert.equal(Math.round(totalElapsedSec(st, t)), 20);
+  t += 5_000; assert.equal(Math.round(elapsedSec(st, t)), 25);
+  // A section that no longer exists: stay inside the leidraad.
+  assert.equal(restoreRun({ ...saved, sectionIndex: 99, stepIndex: 99 }, doc, savedAt, t).sectionIndex, doc.sections.length - 1);
+  assert.throws(() => restoreRun({ ...saved, stepIndex: 'x' }, doc, savedAt, t), /niet hervat/);
+  assert.throws(() => restoreRun({ ...saved, mode: 'finished' }, doc, savedAt, t), /niet hervat/);
+});
+
 test('nextStep on last step ends the section', () => {
   const doc = normalize(example);
   let st = createRunState(doc, 'live', 0);
@@ -125,7 +145,7 @@ test('copy values lose newlines, control, zero-width and bidi characters', () =>
   assert.equal(doc.sections[0].steps[0].copy, 'ls');
 });
 
-import { actionError, fromRecorded, resolveUrl, safeAssetPath } from '../src/js/actions.js';
+import { actionError, fromRecorded, resolveUrl, safeAssetPath, secretFields } from '../src/js/actions.js';
 
 test('autopilot: browser block, actions and setup are validated and kept', () => {
   const base = { id: 'x', title: 'x', browser: { baseUrl: 'https://demo.ddev.site' },
@@ -193,4 +213,18 @@ test('portable skill copy is in sync (npm run build:skill)', async () => {
   for (const [from, to] of SKILL_FILES) {
     assert.ok(readFileSync(new URL(from, root)).equals(readFileSync(new URL(to, root))), `${to} is verouderd: npm run build:skill`);
   }
+});
+
+test('secretFields lists blank secret fills with the keys Rust fills in', () => {
+  const doc = {
+    contexts: [{ id: 'A', label: 'beheer', setup: [{ goto: '/login' }, { fill: { label: 'Wachtwoord' }, text: '', secret: true }] }],
+    sections: [{ title: 'S', steps: [{ do: 'x', actions: [{ fill: 'pw', text: 'al ingevuld', secret: true }, { fill: 'pw2', text: '', secret: true }] }] }],
+  };
+  assert.deepEqual(secretFields(doc).map((f) => [f.key, f.where]), [['setup/A/1', 'inloggen A (beheer)'], ['0/0/1', 'S · stap 1']]);
+  assert.deepEqual(secretFields({}), []);
+});
+
+test('hover is a target action', () => {
+  assert.equal(actionError({ hover: { role: 'link', name: 'Inhoud' } }), '');
+  assert.match(actionError({ hover: '' }), /^hover:/);
 });

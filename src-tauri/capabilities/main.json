@@ -26,6 +26,8 @@
     "allow-autopilot-record",
     "allow-autopilot-stop-record",
     "allow-autopilot-stop",
-    "allow-autopilot-approve"
+    "allow-autopilot-approve",
+    "allow-autopilot-secrets",
+    "allow-preflight"
   ]
 }

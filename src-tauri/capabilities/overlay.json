@@ -1,15 +1,17 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "overlay",
-  "description": "Overlay: leidraad lezen, run bewaren, kopiëren, afsluiten",
+  "description": "Overlay: leidraad lezen, run hervatten en bewaren, kopiëren, afsluiten",
   "windows": ["overlay"],
   "permissions": [
     "core:event:default",
     "core:window:allow-start-dragging",
     "allow-load-leidraad",
+    "allow-list-runs",
     "allow-save-run",
     "allow-copy-text",
     "allow-end-run",
+    "allow-overlay-size",
     "allow-autopilot-start",
     "allow-autopilot-step"
   ]

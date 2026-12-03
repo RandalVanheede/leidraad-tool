@@ -6,7 +6,8 @@ import {
   formatSeconds, formatDelta, summarizeRun, DEFAULT_COLORS, sanitizeCopy,
 } from './schema.js';
 import { markdownToLeidraad } from './markdown.js';
-import { actionsStrip, approveHost, forgetBrowser, startRecording } from './recorder.js';
+import { actionsStrip, approveHost, forgetBrowser, startRecording, provideSecrets } from './recorder.js';
+import { secretFields } from './actions.js';
 
 const view = document.getElementById('view');
 const live = { leidraadId: null, sectionIndex: -1, stepIndex: -1 }; // progress from the overlay
@@ -112,9 +113,10 @@ function overflowMenu(doc, runs) {
     h('div', { class: 'more-menu' },
       h('button', { type: 'button', class: 'menu-item', onClick: () => { close(); go(`#runs/${doc.id}`); } },
         h('span', {}, 'Runs bekijken'), h('span', { class: 'menu-count' }, String(runs.length))),
+      h('button', { type: 'button', class: 'menu-item', onClick: () => { close(); showPreflight(doc.id); } }, 'Controleren voor live'),
       h('button', { type: 'button', class: 'menu-item', onClick: () => { close(); duplicate(doc); } }, 'Dupliceren'),
       h('div', { class: 'menu-sep' }),
-      h('button', { type: 'button', class: 'menu-item btn danger', onClick: () => { close(); remove(doc); } }, 'Verwijderen'),
+      h('button', { type: 'button', class: 'menu-item btn danger', onClick: () => { close(); remove(doc, runs); } }, 'Verwijderen'),
     ),
   );
   return details;
@@ -130,6 +132,7 @@ function listRow(item, runs) {
   }
   const doc = normalize(item);
   const t = totals(doc);
+  const open = runs.at(-1)?.resume ? runs.at(-1) : null; // last run was interrupted
   return h('div', { class: 'card row' },
     h('div', { class: 'info' },
       h('div', { class: 'row-head' },
@@ -142,6 +145,7 @@ function listRow(item, runs) {
     h('div', { class: 'actions' },
       h('button', { type: 'button', class: 'btn small subtle', onClick: () => go(`#view/${doc.id}`) }, 'Bekijken'),
       h('button', { type: 'button', class: 'btn small', onClick: () => go(`#edit/${doc.id}`) }, 'Bewerken'),
+      open ? h('button', { type: 'button', class: 'btn small primary', title: 'Onderbroken run hervatten', onClick: () => start(doc.id, open.mode, open._file) }, 'Verder') : null,
       h('button', { type: 'button', class: 'btn small', onClick: () => start(doc.id, 'rehearsal') }, 'Repetitie'),
       h('button', { type: 'button', class: 'btn small go', onClick: () => start(doc.id, 'live') }, 'Start live'),
       overflowMenu(doc, runs),
@@ -162,21 +166,62 @@ async function duplicate(doc) {
   renderList();
 }
 
-async function remove(doc) {
-  const ok = await ask(`"${doc.title}" verwijderen? Het JSON-bestand wordt gewist; runs blijven bewaard.`, { ok: 'Verwijderen', danger: true });
-  if (!ok) return;
-  await api.remove(doc.id).catch(fail);
-  toast('Verwijderd');
+async function remove(doc, runs = []) {
+  const n = runs.length;
+  const choice = n
+    ? await ask(`"${doc.title}" verwijderen? Er ${n === 1 ? 'is 1 run' : `zijn ${n} runs`}.`, { ok: 'Verwijderen, runs bewaren', alt: 'Alles verwijderen' })
+    : await ask(`"${doc.title}" verwijderen? Het JSON-bestand wordt gewist.`, { ok: 'Verwijderen', danger: true });
+  if (!choice) return;
+  try { await api.remove(doc.id, choice === 'alt'); toast('Verwijderd'); } catch (e) { fail(e); }
   renderList();
 }
 
-async function start(id, mode) {
+// Checks before going live. Returns lines for a dialog and how many are problems.
+async function preflight(id) {
+  const lines = [];
+  let bad = 0;
+  const line = (ok, text) => { if (ok === false) bad++; lines.push(`${ok === false ? '✗' : ok ? '✓' : '•'} ${text}`); };
+  let raw;
+  try { raw = await api.load(id); } catch (e) { line(false, String(e)); return { lines, bad }; }
+  const errors = validate(raw);
+  line(!errors.length, errors.length ? `Leidraad ongeldig: ${errors[0]}` : 'Leidraad geldig');
+  const r = await api.preflight(id).catch((e) => ({ error: String(e) }));
+  if (r.error) line(false, r.error);
+  if (r.uploads) line(!r.missingAssets.length, r.missingAssets.length ? `Ontbreekt in assets/: ${r.missingAssets.join(', ')}` : 'Uploadbestanden aanwezig');
+  if (r.browser) {
+    const host = new URL(raw.browser.baseUrl).host;
+    if (!r.browser.ok) line(false, `Autopilot: ${r.browser.error}`);
+    else if (r.urlChecked) line(true, `Browser start en ${host} is bereikbaar`);
+    else line(null, `Browser start; ${host} niet gecontroleerd (niet toegestaan)`);
+  }
+  const secrets = errors.length ? 0 : secretFields(raw).length;
+  if (secrets) line(null, `${secrets} ${secrets === 1 ? 'wachtwoord wordt' : 'wachtwoorden worden'} gevraagd bij de start`);
+  return { lines, bad };
+}
+
+async function showPreflight(id) {
+  const doc = await api.load(id).catch(() => null);
+  if (doc?.browser) await approveHost(doc);
+  toast('Controleren…');
+  const { lines, bad } = await preflight(id);
+  await ask(bad ? 'Niet alles is in orde:' : 'Klaar voor live.', { ok: 'Sluiten', cancel: null, details: lines });
+}
+
+// resume: run file of an interrupted run to continue.
+async function start(id, mode, resume = null) {
   try {
     forgetBrowser();
     const doc = await api.load(id);
-    if (doc.browser) await approveHost(doc); // declined: the run starts without autopilot
-    await api.startRun(id, mode);
-    toast(mode === 'live' ? 'Live gestart: overlay staat rechtsboven' : 'Repetitie gestart: overlay staat rechtsboven');
+    const auto = doc.browser ? await approveHost(doc) : false; // declined: the run starts without autopilot
+    if (mode === 'live') {
+      toast('Controleren…');
+      const { lines, bad } = await preflight(id);
+      if (bad && !(await ask('Niet alles is in orde voor deze live-demo:', { ok: 'Toch starten', details: lines }))) return;
+    }
+    if (auto && !(await provideSecrets(doc))) return;
+    await api.startRun(id, mode, resume);
+    if (resume) toast('Run hervat: overlay staat rechtsboven');
+    else toast(mode === 'live' ? 'Live gestart: overlay staat rechtsboven' : 'Repetitie gestart: overlay staat rechtsboven');
   } catch (e) { fail(e); }
 }
 
@@ -543,7 +588,8 @@ async function renderRuns(id) {
         const s = summarizeRun(r);
         return h('tr', {},
           h('td', {}, h('a', { href: `#run/${id}/${encodeURIComponent(r._file)}` }, new Date(r.startedAt).toLocaleString('nl-BE', { dateStyle: 'medium', timeStyle: 'short' }))),
-          h('td', {}, r.mode === 'live' ? 'Live' : 'Repetitie', r.complete ? '' : ' · gestopt'),
+          h('td', {}, r.mode === 'live' ? 'Live' : 'Repetitie', r.complete ? '' : r.resume ? ' · onderbroken ' : ' · gestopt',
+            r.resume ? h('button', { type: 'button', class: 'btn small', onClick: () => start(id, r.mode, r._file) }, 'Verder') : null),
           h('td', { class: 'mono' }, formatSeconds(s.plannedSec)),
           h('td', { class: 'mono' }, formatSeconds(s.actualSec)),
           h('td', { class: `mono ${s.delta > 0 ? 'over' : 'under'}` }, formatDelta(s.delta)),
@@ -575,7 +621,9 @@ async function renderSummary(id, file) {
       h('h1', {}, `${run.mode === 'live' ? 'Live' : 'Repetitie'} ${new Date(run.startedAt).toLocaleDateString('nl-BE', { day: 'numeric', month: 'long' })} · ${run.title}`),
       h('button', { type: 'button', class: 'btn', onClick: () => go(`#edit/${id}`) }, 'Leidraad bewerken'),
     ),
-    run.complete ? null : h('div', { class: 'warn-text' }, 'Deze run is vroegtijdig gestopt.'),
+    run.complete ? null : run.resume
+      ? h('div', { class: 'warn-text' }, 'Deze run is onderbroken. ', h('button', { type: 'button', class: 'btn small', onClick: () => start(id, run.mode, file) }, 'Verder waar je was'))
+      : h('div', { class: 'warn-text' }, 'Deze run is vroegtijdig gestopt.'),
     h('div', { class: 'stats' },
       h('div', { class: 'card stat' }, h('div', { class: 'k' }, 'Gepland'), h('div', { class: 'v' }, formatSeconds(sum.plannedSec))),
       h('div', { class: 'card stat' }, h('div', { class: 'k' }, 'Werkelijk'), h('div', { class: `v ${sum.delta > 0 ? 'over' : ''}` }, formatSeconds(sum.actualSec))),
@@ -614,6 +662,7 @@ const SHORTCUTS = [
   ['⌃⌥ Space', 'Pauze / verder'],
   ['⌃⌥ M', 'Moment markeren (notitie achteraf in de nabespreking)'],
   ['⌃⌥ H', 'Overlay verbergen of tonen'],
+  ['⌃⌥ = / ⌃⌥ −', 'Tekst in de overlay groter / kleiner'],
 ];
 
 async function openSettings() {

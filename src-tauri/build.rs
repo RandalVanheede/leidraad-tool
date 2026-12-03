@@ -16,6 +16,7 @@ const COMMANDS: &[&str] = &[
     "copy_text",
     "start_run",
     "end_run",
+    "overlay_size",
     "autopilot_start",
     "autopilot_step",
     "autopilot_actions",
@@ -23,6 +24,8 @@ const COMMANDS: &[&str] = &[
     "autopilot_stop_record",
     "autopilot_stop",
     "autopilot_approve",
+    "autopilot_secrets",
+    "preflight",
 ];
 
 fn main() {

@@ -2,8 +2,8 @@
 // Shared by the editor (validation) and autopilot/runner.mjs, which is the trust
 // boundary: it re-checks every action, URL and upload path before running it.
 
-export const VERBS = ['goto', 'click', 'fill', 'check', 'select', 'upload', 'press', 'scroll', 'open', 'waitFor', 'waitUrl', 'pause'];
-const TARGET_VERBS = new Set(['click', 'fill', 'check', 'select', 'upload', 'scroll', 'open', 'waitFor']);
+export const VERBS = ['goto', 'click', 'hover', 'fill', 'check', 'select', 'upload', 'press', 'scroll', 'open', 'waitFor', 'waitUrl', 'pause'];
+const TARGET_VERBS = new Set(['click', 'hover', 'fill', 'check', 'select', 'upload', 'scroll', 'open', 'waitFor']);
 
 export const verbOf = (a) => VERBS.find((v) => a && Object.hasOwn(a, v));
 
@@ -92,4 +92,16 @@ export function fromRecorded(a, baseUrl) {
     case 'setInputFiles': return { upload: sel, file: String(a.files?.[0] ?? '').split(/[\\/]/).pop() };
     default: return null; // openPage, closePage, assertions
   }
+}
+
+// `secret` fill actions without text: the app asks for these right before a run.
+// `key` matches what Rust uses to fill them in: `setup/<ctx>/<i>` or `<section>/<step>/<i>`.
+export function secretFields(doc) {
+  const out = [];
+  const scan = (actions, key, where) => (Array.isArray(actions) ? actions : []).forEach((a, i) => {
+    if (a?.secret === true && !a.text) out.push({ key: `${key}/${i}`, where, target: a.fill });
+  });
+  (doc?.contexts ?? []).forEach((c) => scan(c.setup, `setup/${c.id}`, `inloggen ${c.id}${c.label ? ` (${c.label})` : ''}`));
+  (doc?.sections ?? []).forEach((s, si) => (s.steps ?? []).forEach((st, ti) => scan(st.actions, `${si}/${ti}`, `${s.title} · stap ${ti + 1}`)));
+  return out;
 }

@@ -2,7 +2,7 @@
 // (or a context's login `setup`), replay it, and show the actions compactly.
 import { api } from './api.js';
 import { h, fill, toast, ask } from './dom.js';
-import { verbOf } from './actions.js';
+import { verbOf, secretFields } from './actions.js';
 
 const rec = { openFor: null, target: null, req: 1000, waits: new Map() };
 const strips = new WeakMap(); // actions holder object -> redraw function of its strip
@@ -55,12 +55,48 @@ export async function approveHost(doc) {
   return true;
 }
 
+const targetText = (t) => (typeof t === 'string' ? t : t?.label ?? t?.name ?? t?.text ?? t?.css ?? '');
+
+/**
+ * Asks for the passwords of `secret` fields and hands them to the app (memory only,
+ * cleared when the run or browser stops). false = cancelled.
+ */
+export function provideSecrets(doc) {
+  const fields = secretFields(doc);
+  if (!fields.length) return api.autopilotSecrets(doc.id, {}).then(() => true);
+  return new Promise((resolve) => {
+    const inputs = fields.map((f) => h('input', { type: 'password', autocomplete: 'off', 'aria-label': `Wachtwoord ${f.where}` }));
+    const done = async (ok) => {
+      dlg.close(); dlg.remove();
+      if (!ok) return resolve(false);
+      const secrets = Object.fromEntries(fields.map((f, i) => [f.key, inputs[i].value]));
+      try { await api.autopilotSecrets(doc.id, secrets); resolve(true); } catch (e) { toast(String(e), 'bad'); resolve(false); }
+    };
+    const dlg = h('dialog', { class: 'dlg' },
+      h('p', {}, `Wachtwoorden voor ${new URL(doc.browser.baseUrl).origin}`),
+      h('div', { class: 'detail' }, 'Worden niet bewaard: alleen voor deze run.'),
+      fields.map((f, i) => h('label', { class: 'field' }, `${f.where}: ${targetText(f.target)}`, inputs[i])),
+      h('div', { class: 'dlg-actions' },
+        h('button', { type: 'button', class: 'btn', onClick: () => done(false) }, 'Annuleren'),
+        h('button', { type: 'button', class: 'btn primary', onClick: () => done(true) }, 'Verder')),
+    );
+    dlg.addEventListener('cancel', (e) => { e.preventDefault(); done(false); });
+    dlg.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); done(true); } });
+    document.body.append(dlg);
+    dlg.showModal();
+  });
+}
+
 async function ensureBrowser(doc) {
   if (rec.openFor === doc.id) return;
   if (!doc.browser?.baseUrl) throw new Error('Vul eerst de demo-URL in (Algemeen) en bewaar.');
   if (!(await approveHost(doc))) throw new Error('Browser niet gestart: host niet toegestaan.');
-  toast('Chrome starten en inloggen…');
-  await call(0, () => api.autopilotStart(doc.id));
+  // Keys must match the saved file the app reads; step tests (▶) don't get secrets, so only the login.
+  const saved = await api.load(doc.id);
+  if (!(await provideSecrets({ ...saved, sections: [] }))) throw new Error('Browser niet gestart: geannuleerd.');
+  toast('Chrome starten…');
+  // lazy: only the window a test or recording uses opens (and logs in).
+  await call(0, () => api.autopilotStart(doc.id, true));
   rec.openFor = doc.id;
 }
 
@@ -111,7 +147,14 @@ async function replay(doc, ctx, actions) {
     await ensureBrowser(doc);
     if (rec.target) await stopRecording();
     const id = ++rec.req;
-    await call(id, () => api.autopilotActions(ctx, actions, id));
+    toast('Acties uitvoeren…');
+    try {
+      await call(id, () => api.autopilotActions(ctx, actions, id));
+    } catch (e) {
+      // Usually the page is not where the step starts: the previous test already moved it on.
+      if (/Timeout/.test(e.message)) throw new Error(`${e.message} ▶ Test begint op de huidige pagina: zet de browser eerst waar deze stap start.`);
+      throw e;
+    }
     toast('Acties uitgevoerd');
   });
 }
